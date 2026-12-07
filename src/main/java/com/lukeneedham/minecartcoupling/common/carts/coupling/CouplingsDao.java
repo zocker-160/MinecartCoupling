@@ -11,10 +11,12 @@ package com.lukeneedham.minecartcoupling.common.carts.coupling;
 
 import com.lukeneedham.minecartcoupling.common.carts.Train;
 import com.lukeneedham.minecartcoupling.common.packet.ClientServerCommunication;
+import com.lukeneedham.minecartcoupling.common.packet.couplingsync.CouplingSyncMessage;
 import com.lukeneedham.minecartcoupling.common.util.CartTools;
 import com.lukeneedham.minecartcoupling.common.util.Game;
 import com.lukeneedham.minecartcoupling.common.util.MathTools;
 import net.minecraft.entity.item.EntityMinecart;
+import net.minecraft.nbt.NBTTagCompound;
 import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.Nullable;
 
@@ -66,16 +68,22 @@ public enum CouplingsDao implements ICouplingsDao {
      */
     @Override
     public boolean createCoupling(EntityMinecart cart1, EntityMinecart cart2) {
-        if (canCoupleCarts(cart1, cart2)) {
-            setCouplingUnidirectional(cart1, cart2);
-            setCouplingUnidirectional(cart2, cart1);
-            return true;
+        if (cart1 == null || cart2 == null) {
+            return false;
         }
-        return false;
+        if (getCouplingFailure(cart1, cart2) != CouplingFailure.NONE) {
+            return false;
+        }
+        setCouplingUnidirectional(cart1, cart2);
+        setCouplingUnidirectional(cart2, cart1);
+        return true;
     }
 
     @Override
     public void breakCoupling(EntityMinecart one, EntityMinecart two) {
+        if (one == null || two == null) {
+            return;
+        }
         CouplingType couplingOne = getCouplingType(one, two);
         CouplingType couplingTwo = getCouplingType(two, one);
 
@@ -84,6 +92,9 @@ public enum CouplingsDao implements ICouplingsDao {
 
     @Override
     public void breakCouplings(EntityMinecart cart) {
+        if (cart == null) {
+            return;
+        }
         breakCouplingA(cart);
         breakCouplingB(cart);
     }
@@ -140,7 +151,46 @@ public enum CouplingsDao implements ICouplingsDao {
 
     public @Nullable
     EntityMinecart getCoupledCart(EntityMinecart cart, CouplingType type) {
+        if (cart == null || cart.world == null) {
+            return null;
+        }
         return CartTools.getCartFromUUID(cart.world, getCoupling(cart, type));
+    }
+
+    /**
+     * Writes the given coupling state (as received from the server) straight into
+     * the cart's NBT data. A nil UUID clears the slot.
+     * <p>
+     * Client side only; the client never validates or modifies couplings itself.
+     */
+    public void applyCouplingState(EntityMinecart cart, UUID couplingA, UUID couplingB) {
+        writeCoupling(cart, CouplingType.COUPLING_A, couplingA);
+        writeCoupling(cart, CouplingType.COUPLING_B, couplingB);
+    }
+
+    private static void writeCoupling(EntityMinecart cart, CouplingType couplingType, @Nullable UUID id) {
+        NBTTagCompound data = cart.getEntityData();
+        if (id == null || MathTools.isNil(id)) {
+            data.removeTag(couplingType.tagHigh);
+            data.removeTag(couplingType.tagLow);
+        } else {
+            data.setLong(couplingType.tagHigh, id.getMostSignificantBits());
+            data.setLong(couplingType.tagLow, id.getLeastSignificantBits());
+        }
+    }
+
+    /**
+     * Pushes the current coupling state of the cart to every tracking player.
+     * Only the server is authoritative, so this is a no-op on the client.
+     */
+    private void syncCoupling(EntityMinecart cart) {
+        if (cart.world == null || cart.world.isRemote) {
+            return;
+        }
+        ClientServerCommunication.sendCouplingSync(
+                new CouplingSyncMessage(cart.getEntityId(), getCouplingA(cart), getCouplingB(cart)),
+                cart
+        );
     }
 
     /**
@@ -205,7 +255,6 @@ public enum CouplingsDao implements ICouplingsDao {
         }
         else {
             breakCoupling(cart1, cart2);
-            ClientServerCommunication.sendCouplingBrokenUpdate(cart1.getEntityId(), cart2.getEntityId());
         }
         return repaired;
     }
@@ -237,26 +286,29 @@ public enum CouplingsDao implements ICouplingsDao {
     }
 
     /**
-     * Returns true if there is nothing preventing the two carts from being coupled.
+     * Returns why the two carts cannot be coupled right now, or
+     * {@link CouplingFailure#NONE} when they can.
      *
      * @param cart1 First Cart
      * @param cart2 Second Cart
-     * @return true if can be coupled
      */
-    private boolean canCoupleCarts(EntityMinecart cart1, EntityMinecart cart2) {
+    public CouplingFailure getCouplingFailure(EntityMinecart cart1, EntityMinecart cart2) {
         if (cart1 == cart2)
-            return false;
+            return CouplingFailure.SAME_CART;
 
         if (!hasFreeCoupling(cart1) || !hasFreeCoupling(cart2))
-            return false;
+            return CouplingFailure.NO_FREE_COUPLING;
 
         if (areCoupled(cart1, cart2))
-            return false;
+            return CouplingFailure.ALREADY_COUPLED;
 
         if (cart1.getDistanceSq(cart2) > getCouplableDistanceSq())
-            return false;
+            return CouplingFailure.TOO_FAR_APART;
 
-        return !Train.areInSameTrain(cart1, cart2);
+        if (Train.areInSameTrain(cart1, cart2))
+            return CouplingFailure.SAME_TRAIN;
+
+        return CouplingFailure.NONE;
     }
 
     private boolean setCouplingUnidirectional(EntityMinecart from, EntityMinecart to) {
@@ -273,6 +325,7 @@ public enum CouplingsDao implements ICouplingsDao {
         UUID id = getCouplingId(target);
         source.getEntityData().setLong(couplingType.tagHigh, id.getMostSignificantBits());
         source.getEntityData().setLong(couplingType.tagLow, id.getLeastSignificantBits());
+        syncCoupling(source);
     }
 
     private boolean repairCouplingUnidirectional(EntityMinecart from, EntityMinecart to) {
@@ -287,7 +340,7 @@ public enum CouplingsDao implements ICouplingsDao {
      * @param cart Cart
      */
     private void breakCouplingA(EntityMinecart cart) {
-        EntityMinecart other = getCoupledCartA(cart);
+        EntityMinecart other = findPartnerAnywhere(cart, CouplingType.COUPLING_A);
         if (other == null) {
             return;
         }
@@ -302,13 +355,32 @@ public enum CouplingsDao implements ICouplingsDao {
      * @param cart Cart
      */
     private void breakCouplingB(EntityMinecart cart) {
-        EntityMinecart other = getCoupledCartB(cart);
+        EntityMinecart other = findPartnerAnywhere(cart, CouplingType.COUPLING_B);
         if (other == null) {
             return;
         }
 
         CouplingType otherCoupling = getCouplingType(other, cart);
         breakCouplingInternal(cart, other, CouplingType.COUPLING_B, otherCoupling);
+    }
+
+    /**
+     * Resolves the partner of the given coupling slot for the purpose of breaking
+     * it. Unlike {@link #getCoupledCart} this also searches the other loaded
+     * dimensions, so that a cart which died in another dimension does not leave
+     * behind a dangling coupling. On the client only the same world is searched.
+     */
+    private @Nullable
+    EntityMinecart findPartnerAnywhere(EntityMinecart cart, CouplingType couplingType) {
+        EntityMinecart partner = getCoupledCart(cart, couplingType);
+        if (partner != null || cart.world == null || cart.world.isRemote) {
+            return partner;
+        }
+        UUID id = getCoupling(cart, couplingType);
+        if (MathTools.isNil(id)) {
+            return null;
+        }
+        return CartTools.getCartFromUUID(Game.getServer(), id);
     }
 
     /**
@@ -351,6 +423,7 @@ public enum CouplingsDao implements ICouplingsDao {
 
     private void breakCouplingUnidirectional(EntityMinecart cart, EntityMinecart other, CouplingType couplingType) {
         removeCouplingTags(cart, couplingType);
+        syncCoupling(cart);
 
         printDebug("Cart {0}({1}) unidirectionally uncoupled {2}({3}) at ({4}).", getCouplingId(cart), cart.getDisplayName(), getCouplingId(other), other, couplingType.name());
     }

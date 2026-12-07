@@ -1,31 +1,44 @@
 package com.lukeneedham.minecartcoupling.common.packet;
 
 import com.lukeneedham.minecartcoupling.Mod;
-import com.lukeneedham.minecartcoupling.common.packet.couplingprogress.CouplingProgressState;
-import com.lukeneedham.minecartcoupling.common.packet.couplingprogress.CouplingProgressStateMessage;
-import com.lukeneedham.minecartcoupling.common.packet.couplingupdate.CouplingUpdate;
-import com.lukeneedham.minecartcoupling.common.packet.couplingupdate.CouplingUpdateMessage;
+import com.lukeneedham.minecartcoupling.common.packet.couplingsync.CouplingSyncMessage;
+import com.lukeneedham.minecartcoupling.common.packet.enginesync.EngineSyncMessage;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 
+/**
+ * All outgoing network messages. Only ever called from the server side.
+ */
 public class ClientServerCommunication {
     public static final SimpleNetworkWrapper channel = NetworkRegistry.INSTANCE.newSimpleChannel(Mod.MOD_ID);
 
-    public static void sendCouplingProgressState(int stateType, int cartId, int playerId) {
-        channel.sendToAll(
-                new CouplingProgressStateMessage(CouplingProgressState.from(stateType, cartId, playerId))
-        );
+    /**
+     * Sends the coupling state of a cart to every player tracking it.
+     */
+    public static void sendCouplingSync(CouplingSyncMessage message, Entity cart) {
+        channel.sendToAllTracking(message, cart);
     }
 
-    public static void sendCouplingCreationUpdate(int cart1Id, int cart2Id) {
-        channel.sendToAll(new CouplingUpdateMessage(new CouplingUpdate.Created(cart1Id, cart2Id)));
+    /**
+     * Sends the coupling state of a cart to one specific player.
+     */
+    public static void sendCouplingSyncTo(CouplingSyncMessage message, EntityPlayerMP player) {
+        channel.sendTo(message, player);
     }
 
-    public static void sendCouplingBrokenUpdate(int cart1Id, int cart2Id) {
-        channel.sendToAll(new CouplingUpdateMessage(new CouplingUpdate.Broken(cart1Id, cart2Id)));
+    /**
+     * Sends the engine state of a cart to every player tracking it.
+     */
+    public static void sendEngineSync(EngineSyncMessage message, Entity cart) {
+        channel.sendToAllTracking(message, cart);
     }
 
-    public static void sendAllCouplingsBrokenUpdate(int cartId) {
-        channel.sendToAll(new CouplingUpdateMessage(new CouplingUpdate.AllBroken(cartId)));
+    /**
+     * Sends the engine state of a cart to one specific player.
+     */
+    public static void sendEngineSyncTo(EngineSyncMessage message, EntityPlayerMP player) {
+        channel.sendTo(message, player);
     }
 }

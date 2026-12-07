@@ -10,8 +10,9 @@
 package com.lukeneedham.minecartcoupling.common.carts;
 
 import com.lukeneedham.minecartcoupling.common.carts.coupling.CouplingsDao;
+import com.lukeneedham.minecartcoupling.common.carts.coupling.CouplingsInProgressDao;
 import com.lukeneedham.minecartcoupling.common.carts.coupling.ICouplingsDao;
-import com.lukeneedham.minecartcoupling.common.packet.ClientServerCommunication;
+import com.lukeneedham.minecartcoupling.common.carts.engine.EngineData;
 import com.lukeneedham.minecartcoupling.common.util.*;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -20,9 +21,12 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityMinecart;
+import net.minecraft.entity.item.EntityMinecartFurnace;
 import net.minecraft.entity.monster.EntityIronGolem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.util.SoundEvent;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -33,6 +37,7 @@ import net.minecraftforge.common.IMinecartCollisionHandler;
 import net.minecraftforge.event.entity.minecart.MinecartUpdateEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -198,13 +203,13 @@ public enum MinecartHooks implements IMinecartCollisionHandler, IWorldEventListe
         if (distance < -cutoff || distance >= cutoff) {
             cart.rotationYaw += 180.0F;
 
-            try {
-                Field isInReverseField = EntityMinecart.class.getDeclaredField("isInReverse");
-                isInReverseField.setAccessible(true);
-                boolean isInReverse = isInReverseField.getBoolean(cart);
-                isInReverseField.setBoolean(cart, !isInReverse);
-            } catch (NoSuchFieldException | IllegalAccessException e) {
-                e.printStackTrace();
+            Field isInReverseField = getIsInReverseField();
+            if (isInReverseField != null) {
+                try {
+                    isInReverseField.setBoolean(cart, !isInReverseField.getBoolean(cart));
+                } catch (IllegalAccessException e) {
+                    Game.log().throwable("Failed to flip the isInReverse flag of a minecart.", e);
+                }
             }
             cart.rotationYaw = cart.rotationYaw % 360.0F;
         }
@@ -234,6 +239,33 @@ public enum MinecartHooks implements IMinecartCollisionHandler, IWorldEventListe
         cart.motionZ = Math.copySign(Math.min(Math.abs(cart.motionZ), 9.5), cart.motionZ);
     }
 
+    private static Field isInReverseField;
+    private static boolean isInReverseFieldResolved;
+
+    /**
+     * The field is called "isInReverse" in the development environment but has an
+     * SRG name in production, so try both and remember the result.
+     */
+    private static @Nullable
+    Field getIsInReverseField() {
+        if (!isInReverseFieldResolved) {
+            isInReverseFieldResolved = true;
+            for (String name : new String[]{"isInReverse", "field_70499_f"}) {
+                try {
+                    Field field = EntityMinecart.class.getDeclaredField(name);
+                    field.setAccessible(true);
+                    isInReverseField = field;
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+            if (isInReverseField == null) {
+                Game.log().msg(Level.ERROR, "Could not find the isInReverse field of EntityMinecart, cart flip fix disabled.");
+            }
+        }
+        return isInReverseField;
+    }
+
     @SubscribeEvent
     public void onWorldCreate(WorldEvent.Load event) {
         if (Game.isHost(event.getWorld())) {
@@ -245,13 +277,39 @@ public enum MinecartHooks implements IMinecartCollisionHandler, IWorldEventListe
     public void onEntityRemoved(Entity entityIn) {
         // Fix couplings for killed carts
         // Unloaded entities are not "isDead"
-        if (Game.isHost(entityIn.world) && !entityIn.isEntityAlive() && entityIn instanceof EntityMinecart) {
-            // We only mark Trains for deletion here, this event seems to be called from outside the server thread.
-            Train.get(((EntityMinecart) entityIn)).ifPresent(Train::kill);
-            EntityMinecart minecart = (EntityMinecart) entityIn;
-            CouplingsDao.SERVER_INSTANCE.breakCouplings(minecart);
-            ClientServerCommunication.sendAllCouplingsBrokenUpdate(minecart.getEntityId());
+        if (!(entityIn instanceof EntityMinecart) || !Game.isHost(entityIn.world)) {
+            return;
         }
+        MinecraftServer server = Game.getServer();
+        if (server != null && !server.isCallingFromMinecraftThread()) {
+            // This event can fire from outside the server thread; defer the work
+            // instead of touching world state (and the network) from there.
+            server.addScheduledTask(() -> handleMinecartRemoved((EntityMinecart) entityIn));
+        } else {
+            handleMinecartRemoved((EntityMinecart) entityIn);
+        }
+    }
+
+    private void handleMinecartRemoved(EntityMinecart minecart) {
+        if (!Game.isHost(minecart.world) || minecart.isEntityAlive()) {
+            return;
+        }
+        // The mod engine stores its own fuel buffer; give any queued fuel back
+        // instead of silently destroying it with the cart.
+        if (minecart instanceof EntityMinecartFurnace) {
+            ItemStack fuel = EngineData.getFuelStack(minecart);
+            if (!fuel.isEmpty()) {
+                minecart.entityDropItem(fuel, 0.5F);
+                EngineData.setFuelStack(minecart, ItemStack.EMPTY);
+            }
+        }
+        // We only mark Trains for deletion here
+        Train.get(minecart).ifPresent(Train::kill);
+
+        // Drop any coupling that was in progress with this cart
+        CouplingsInProgressDao.SERVER_INSTANCE.removeCart(minecart.getEntityId());
+
+        CouplingsDao.SERVER_INSTANCE.breakCouplings(minecart);
     }
 
     @Override

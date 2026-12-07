@@ -11,6 +11,7 @@ package com.lukeneedham.minecartcoupling.common.util;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityMinecart;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import org.jetbrains.annotations.Nullable;
@@ -42,6 +43,27 @@ public final class CartTools {
             for (Entity entity : world.loadedEntityList) {
                 if (entity instanceof EntityMinecart && entity.isEntityAlive() && entity.getPersistentID().equals(id))
                     return (EntityMinecart) entity;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns a minecart from a persistent UUID, searching every loaded dimension.
+     * Server side only.
+     *
+     * @param id Cart's persistent UUID
+     * @return EntityMinecart
+     */
+    public static @Nullable
+    EntityMinecart getCartFromUUID(@Nullable MinecraftServer server, @Nullable UUID id) {
+        if (server == null || id == null) {
+            return null;
+        }
+        for (WorldServer world : server.worlds) {
+            EntityMinecart cart = getCartFromUUID(world, id);
+            if (cart != null) {
+                return cart;
             }
         }
         return null;

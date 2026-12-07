@@ -1,0 +1,23 @@
+# MinecartCoupling - English translation
+
+gui.minecartcoupling.furnace_cart=Furnace Minecart
+gui.minecartcoupling.engine_on=Engine: On
+gui.minecartcoupling.engine_off=Engine: Off
+gui.minecartcoupling.fuel_seconds=Fuel: %s s
+
+message.minecartcoupling.engine_on=Engine on
+message.minecartcoupling.engine_off=Engine off
+message.minecartcoupling.engine_no_fuel=Engine has no fuel
+message.minecartcoupling.fuel_slot_full=Fuel slot is full or holds another fuel
+message.minecartcoupling.no_furnace_cart=No furnace minecart in range
+message.minecartcoupling.coupling_started=Coupling in progress
+message.minecartcoupling.coupling_created=Minecarts coupled
+message.minecartcoupling.coupling_removed=Coupling removed
+message.minecartcoupling.coupling_failed_self=Coupling failed: a minecart cannot be coupled to itself
+message.minecartcoupling.coupling_failed_no_free_coupling=Coupling failed: one of the minecarts already has two couplings
+message.minecartcoupling.coupling_failed_already_coupled=Coupling failed: those minecarts are already coupled
+message.minecartcoupling.coupling_failed_too_far_apart=The minecarts are too far apart
+message.minecartcoupling.coupling_failed_same_train=Coupling failed: those minecarts are already in the same train
+
+key.categories.minecartcoupling=Minecart Coupling
+key.minecartcoupling.open_fuel_gui=Open Furnace Minecart

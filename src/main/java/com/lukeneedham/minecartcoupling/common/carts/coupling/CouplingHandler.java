@@ -10,7 +10,6 @@
 package com.lukeneedham.minecartcoupling.common.carts.coupling;
 
 import com.lukeneedham.minecartcoupling.common.carts.Train;
-import com.lukeneedham.minecartcoupling.common.packet.ClientServerCommunication;
 import com.lukeneedham.minecartcoupling.common.util.Vec2D;
 import net.minecraft.entity.item.EntityMinecart;
 import net.minecraftforge.event.entity.minecart.MinecartUpdateEvent;
@@ -65,7 +64,6 @@ public final class CouplingHandler {
             count++;
             if (count > 200) {
                 CouplingsDao.SERVER_INSTANCE.breakCoupling(cart1, cart2);
-                ClientServerCommunication.sendCouplingBrokenUpdate(cart1.getEntityId(), cart2.getEntityId());
                 CouplingsDao.printDebug("Reason For Broken Coupling: Carts in different dimensions.");
             }
             cart1.getEntityData().setShort(timer, count);
@@ -76,7 +74,6 @@ public final class CouplingHandler {
         double dist = cart1.getDistance(cart2);
         if (dist > MAX_DISTANCE) {
             CouplingsDao.SERVER_INSTANCE.breakCoupling(cart1, cart2);
-            ClientServerCommunication.sendCouplingBrokenUpdate(cart1.getEntityId(), cart2.getEntityId());
             CouplingsDao.printDebug("Reason For Broken Coupling: Max distance exceeded.");
             return;
         }
@@ -216,6 +213,12 @@ public final class CouplingHandler {
     @SubscribeEvent
     public void onMinecartUpdate(MinecartUpdateEvent event) {
         EntityMinecart cart = event.getMinecart();
+
+        // The spring physics are server authoritative; running them on the client
+        // would fight the motion sync sent by the server.
+        if (cart.world == null || cart.world.isRemote) {
+            return;
+        }
 
         adjustCart(cart);
     }

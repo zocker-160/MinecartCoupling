@@ -1,13 +1,13 @@
 [
 {
   "modid": "minecartcoupling",
-  "name": "Minecart Coupling",
+  "name": "Simple Minecart Trains (Fork of Minecart Coupling for Zockerpack)",
   "description": "Tie minecarts together!",
   "version": "${version}",
   "mcversion": "${mcversion}",
-  "url": "https://github.com/LukeNeedham/MinecartCoupling",
+  "url": "https://github.com/zocker-160/MinecartCoupling",
   "updateUrl": "",
-  "authorList": ["Luke Needham"],
+  "authorList": ["Luke Needham", "zocker_160"],
   "credits": "Many thanks to Railcraft, for working out the physics",
   "logoFile": "",
   "screenshots": [],
