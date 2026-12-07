@@ -1,8 +1,8 @@
 [
 {
   "modid": "minecartcoupling",
-  "name": "Simple Minecart Trains (Fork of Minecart Coupling for Zockerpack)",
-  "description": "Tie minecarts together!",
+  "name": "Simple Minecart Trains",
+  "description": "Tie minecarts together! (Fork of Minecart Coupling for Zockerpack)",
   "version": "${version}",
   "mcversion": "${mcversion}",
   "url": "https://github.com/zocker-160/MinecartCoupling",
